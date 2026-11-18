@@ -1,0 +1,25 @@
+{
+  "name": "localbid-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hyperlocal second-hand marketplace: seller price range, buyer bids, escrow-protected handover (front end + mock API)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test:api": "node scripts/api-test.mjs"
+  },
+  "dependencies": {
+    "mongoose": "^9.12.1",
+    "next": "^16.4.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3"
+  }
+}
