@@ -53,7 +53,7 @@ export async function readImage(key: string, variant: 'full' | 'thumb'): Promise
 }
 
 export const imageUrl = (key: string, variant: 'full' | 'thumb' = 'full') =>
-  variant === 'thumb' ? `/api/images/${key}?size=thumb` : `/api/images/${key}`;
+  variant === 'thumb' ? `${process.env.BASE_URL}/uploads/${key}` : `${process.env.BASE_URL}/uploads/${key}`;
 
 export async function dropAllImages() {
   const b = await bucket();

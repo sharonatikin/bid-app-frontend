@@ -18,7 +18,7 @@ export default function Browse() {
   const qs = new URLSearchParams({ lat: round(place.lat), lng: round(place.lng), radius: String(radius), sort });
   if (dq.trim()) qs.set('q', dq.trim());
   const { data, error, loading } = useApi<{ total: number; items: AdPublic[] }>(`/ads?${qs}`);
-
+  console.log(data)
   return (
     <>
       <section className="hero">
