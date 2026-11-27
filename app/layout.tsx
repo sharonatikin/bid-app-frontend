@@ -12,11 +12,13 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>
+      <body className="m-0 bg-[#f6f4ef] font-[ui-sans-serif,system-ui,-apple-system,'Segoe_UI',Roboto,sans-serif] leading-[1.45] text-[#1c211e] antialiased dark:bg-[#111411] dark:text-[#eceeeb]">
         <Providers>
           <Header />
-          <main className="wrap">{children}</main>
-          <footer className="wrap foot">Demo build: payments are simulated and no real money moves.</footer>
+          <main className="mx-auto max-w-[1120px] px-4">{children}</main>
+          <footer className="mx-auto max-w-[1120px] px-4 pt-8 pb-10 text-[0.8rem] text-[#667069] dark:text-[#9ba59d]">
+            Demo build: payments are simulated and no real money moves.
+          </footer>
         </Providers>
       </body>
     </html>
