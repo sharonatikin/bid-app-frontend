@@ -1,7 +1,6 @@
 // All configuration in one place. Read lazily (getters) so `next build` never needs secrets.
 const flag = (v: string | undefined) => v === 'true';
 const prod = () => process.env.NODE_ENV === 'production';
-
 export const env = {
   get mongoUri() { return process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/preowned'; },
   /** Signs login codes and session tokens. REQUIRED (16+ chars) in production. */
@@ -14,6 +13,12 @@ export const env = {
   get publicBaseUrl() { return (process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, ''); },
   /** false = new ads wait for approval via the admin API */
   get autoPublish() { return process.env.AUTO_PUBLISH !== 'false'; },
+  /** WhatsApp numbers (with country code, comma separated) allowed into /admin. */
+  get adminPhones(): Set<string> {
+    return new Set((process.env.ADMIN_PHONES || '').split(',').map((p) => p.replace(/\D/g, '')).filter(Boolean));
+  },
+  /** Bot: refuse shared *places* (a named venue is a map pick, not where you are). Turn off if real phones get rejected. */
+  get geoRejectNamedPlaces() { return process.env.GEO_WA_REJECT_NAMED !== 'false'; },
   get adminToken() { return process.env.ADMIN_TOKEN || ''; },
   /** Enables /api/dev/* (reset + seed + outbox). Never enable on a live deployment. */
   get allowDev() { return flag(process.env.ALLOW_DEV_ENDPOINTS); },

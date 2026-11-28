@@ -1,15 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**.ngrok-free.app',
-        pathname: '/uploads/**',
-      },
-    ],
-  },
   reactStrictMode: true,
   serverExternalPackages: ['mongoose', 'sharp'], // native/Node-only packages stay out of the bundle
+  images: {
+    // Photos are served by our own route (with an optional ?size=thumb), so allow next/image to use it.
+    localPatterns: [{ pathname: '/api/images/**' }],
+  },
 };
 export default nextConfig;

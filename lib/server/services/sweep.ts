@@ -1,4 +1,4 @@
-import { Conversation, Order, Otp, Processed, Session } from '../models';
+import { Conversation, LocationCheck, Order, Otp, Processed, Session } from '../models';
 import { connect } from '../db';
 import { cancelOrder } from './orders';
 
@@ -14,6 +14,7 @@ export async function sweep() {
     Otp.deleteMany({ expiresAt: { $lt: new Date(now - 3_600_000) } }),
     Session.deleteMany({ expiresAt: { $lt: new Date(now) } }),
     Conversation.deleteMany({ updatedAt: { $lt: new Date(now - 24 * 3_600_000) } }),
+    LocationCheck.deleteMany({ verifiedAt: { $lt: new Date(now - 30 * 24 * 3_600_000) } }), // location data is not kept long
     Processed.deleteMany({ createdAt: { $lt: new Date(now - 7 * 24 * 3_600_000) } }),
   ]);
 }

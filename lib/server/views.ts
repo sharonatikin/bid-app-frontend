@@ -4,7 +4,7 @@ import type {
   AdOwner, AdPublic, AdStatus, BuyerBid, BuyerBidStatus, Me, OrderView, SellerAd,
 } from '@/lib/types';
 import { distanceKm, localityById } from '@/lib/localities';
-import { MAX_REVISIONS } from './env';
+import { env, MAX_REVISIONS } from './env';
 import { imageUrl } from './images';
 import { Ad, Bid, Order, User, type IAd, type IBid, type IOrder, type IUser } from './models';
 import { maskPhone } from './phone';
@@ -20,6 +20,7 @@ export const meView = (u: IUser): Me => ({
   name: u.name,
   localityId: u.localityId,
   needsProfile: !u.name || !u.localityId,
+  isAdmin: env.adminPhones.has(u.phone),
 });
 
 // ---------- ads ----------

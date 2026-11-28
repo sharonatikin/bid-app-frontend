@@ -10,6 +10,7 @@ export type Me = {
   localityId: string | null;
   /** true until they have given a name and an area */
   needsProfile: boolean;
+  isAdmin: boolean;
 };
 
 export type AdStatus = 'active' | 'reserved' | 'sold';
@@ -79,6 +80,16 @@ export type SellerBid = {
 };
 
 export type SellerAd = { ad: AdOwner; bids: SellerBid[] };
+
+/** Service-area restriction state for the signed-in person. The centre point is never sent to buyers. */
+export type LocationStatus = {
+  enabled: boolean;
+  areaName: string;
+  radiusKm: number;
+  verified: boolean;
+  expiresAt: string | null;
+  validMinutes: number;
+};
 
 export type TimelineEvent = { at: string; label: string };
 

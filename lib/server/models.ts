@@ -67,6 +67,45 @@ export interface INotification {
   createdAt: Date;
 }
 
+/** The single, central service-area setting. Both the website and the WhatsApp bot read this one document. */
+export interface IGeoFence {
+  _id: string; // always 'main'
+  name: string;
+  lat: number;
+  lng: number;
+  radiusKm: number;
+  enabled: boolean;
+  ttlMinutes: number; // how long a location check stays valid
+  maxAccuracyM: number; // browser fixes less precise than this are refused
+  version: number; // bumped on every change: older location checks stop counting
+  updatedAt: Date;
+  updatedBy: Types.ObjectId | null;
+}
+export interface IGeoAudit {
+  _id: Types.ObjectId;
+  at: Date;
+  adminId: Types.ObjectId;
+  adminPhoneMasked: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown>;
+  ip: string;
+}
+/** One location check by one person. The newest one wins. Coordinates are stored rounded (~100 m). */
+export interface ILocationCheck {
+  _id: Types.ObjectId;
+  userId: Types.ObjectId;
+  channel: 'web' | 'whatsapp';
+  lat: number;
+  lng: number;
+  accuracyM: number | null;
+  distanceKm: number;
+  inside: boolean;
+  fenceVersion: number;
+  sourceAt: Date; // when the device/WhatsApp says it was taken (orders out-of-order messages)
+  verifiedAt: Date;
+  expiresAt: Date;
+}
+
 const ObjectId = Schema.Types.ObjectId;
 const make = <T>(name: string, schema: Schema<T>) => (models[name] as Model<T>) ?? model<T>(name, schema);
 
@@ -160,6 +199,42 @@ const notificationSchema = new Schema<INotification>({
   createdAt: { type: Date, default: Date.now },
 });
 
+const geoFenceSchema = new Schema<IGeoFence>({
+  _id: { type: String },
+  name: { type: String, default: '' },
+  lat: { type: Number, default: 0 },
+  lng: { type: Number, default: 0 },
+  radiusKm: { type: Number, default: 5 },
+  enabled: { type: Boolean, default: false },
+  ttlMinutes: { type: Number, default: 60 },
+  maxAccuracyM: { type: Number, default: 1000 },
+  version: { type: Number, default: 0 },
+  updatedAt: { type: Date, default: Date.now },
+  updatedBy: { type: ObjectId, default: null },
+});
+const geoAuditSchema = new Schema<IGeoAudit>({
+  at: { type: Date, default: Date.now, index: true },
+  adminId: { type: ObjectId, required: true },
+  adminPhoneMasked: String,
+  before: Schema.Types.Mixed,
+  after: Schema.Types.Mixed,
+  ip: String,
+});
+const locationCheckSchema = new Schema<ILocationCheck>({
+  userId: { type: ObjectId, required: true },
+  channel: String,
+  lat: Number,
+  lng: Number,
+  accuracyM: { type: Number, default: null },
+  distanceKm: Number,
+  inside: Boolean,
+  fenceVersion: Number,
+  sourceAt: Date,
+  verifiedAt: { type: Date, default: Date.now },
+  expiresAt: Date,
+});
+locationCheckSchema.index({ userId: 1, verifiedAt: -1 });
+
 export const User = make('User', userSchema);
 export const Session = make('Session', sessionSchema);
 export const Otp = make('Otp', otpSchema);
@@ -171,5 +246,9 @@ export const Counter = make('Counter', counterSchema);
 export const Processed = make('ProcessedMessage', processedSchema);
 export const Notification = make('Notification', notificationSchema);
 
-export const allModels = () => [User, Session, Otp, Conversation, Ad, Bid, Order, Counter, Processed, Notification];
+export const GeoFence = make('GeoFence', geoFenceSchema);
+export const GeoAudit = make('GeoAudit', geoAuditSchema);
+export const LocationCheck = make('LocationCheck', locationCheckSchema);
+
+export const allModels = () => [GeoFence, GeoAudit, LocationCheck, User, Session, Otp, Conversation, Ad, Bid, Order, Counter, Processed, Notification];
 export { mongoose };

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from './auth';
+import { env } from './env';
 import { connect } from './db';
 import { HttpError } from './errors';
 import type { IUser } from './models';
@@ -7,7 +8,7 @@ import { maybeSweep } from './services/sweep';
 
 export const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
-export const fail = (status: number, error: string) => json({ error }, status);
+export const fail = (status: number, error: string, code?: string) => json(code ? { error, code } : { error }, status);
 
 type Ctx<P> = { params: Promise<P> };
 
@@ -30,7 +31,7 @@ export function api<P extends Record<string, string> = Record<string, never>>(
       maybeSweep();
       return await handler(req, ctx);
     } catch (e) {
-      if (e instanceof HttpError) return fail(e.status, e.message);
+      if (e instanceof HttpError) return fail(e.status, e.message, e.code);
       console.error(e);
       return fail(500, 'Something went wrong');
     }
@@ -70,3 +71,10 @@ export const adNumber = (s: string) => {
   if (!Number.isInteger(n) || n < 1) throw new HttpError(404, 'Ad not found');
   return n;
 };
+
+/** Admin = a signed-in user whose WhatsApp number is listed in ADMIN_PHONES. Gives us a real admin id for audit logs. */
+export async function requireAdmin(req: Request): Promise<IUser> {
+  const u = await requireUser(req);
+  if (!env.adminPhones.has(u.phone)) throw new HttpError(403, 'Admins only');
+  return u;
+}

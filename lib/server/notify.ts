@@ -27,12 +27,9 @@ export async function notifyUserId(userId: Types.ObjectId | string, kind: string
 /** Login code. Inside the 24 h window: plain text. Otherwise: the approved authentication template. */
 export async function sendLoginCode(phone: string, code: string) {
   const u = await User.findOne({ phone }).select('phone lastInboundAt').lean();
-  console.log(code)
   if (u && inWindow(u)) {
-    console.log(code)
     return sendText(phone, `Your Preowned login code is ${code}. It expires in 10 minutes. Never share it with anyone.`, 'otp');
   }
-  console.log(env.wa.tplOtp)
   if (env.wa.tplOtp) return sendOtpTemplate(phone, code);
   await record(phone, 'otp', 'skipped', `Your Preowned login code is ${code}`, false, 'no WA_TPL_OTP template configured');
   return false;

@@ -30,7 +30,7 @@ The app refuses to start if either dev flag is on together with a real WhatsApp 
 
 Tests (app running with `ALLOW_DEV_ENDPOINTS=true DEV_SHOW_OTP=true WA_APP_SECRET=testsecret AUTH_SECRET=<16+ chars>`):
 ```bash
-npm run test:api     # 63 end-to-end checks
+npm run test:api     # 117 end-to-end checks (add ADMIN_PHONES=919800000005 when starting the app)
 ```
 
 ## WhatsApp / Meta setup
@@ -41,6 +41,33 @@ npm run test:api     # 63 end-to-end checks
    **utility** template "Preowned update: {{1}}" (`WA_TPL_UPDATE`). Templates are needed to message people more than 24 h
    after their last message; inside 24 h normal text is used.
 4. Set `NEXT_PUBLIC_WA_NUMBER` (digits only) so the website can link to your bot.
+
+## Location restriction (service area)
+Bidding can be limited to a circle (centre + radius) set by an admin. One MongoDB document (`GeoFence`) is the only setting;
+the website and the WhatsApp bot both read it, and the check lives inside `placeBid`, so every route into bidding is covered.
+
+```
+Admin (/admin/location) --PUT /api/admin/location--> GeoFence (+ GeoAudit) <--read (10 s cache, invalidated on save)--+
+Website  --POST /api/location/verify {lat,lng,accuracy}--> recordLocation --> LocationCheck --+--> assertLocationOk
+WhatsApp --location message (webhook)------------------> recordLocation --> LocationCheck --+    (inside placeBid)
+```
+- **Admin:** sign in normally with a number listed in `ADMIN_PHONES`; the **Admin** link appears. Map (Leaflet/OpenStreetMap),
+  place search, lat/lng, radius, on/off, validity minutes, max GPS error. Every save is audit-logged and bumps a `version`,
+  which makes everyone's earlier location checks invalid (so a radius change applies to people already active).
+- **Website:** the bid panel shows "Verify my location"; the browser position goes to the server, which does the Haversine
+  check (boundary counts as inside). Denied/timeout/unavailable/imprecise/outside each get a clear message.
+- **WhatsApp:** share *Send your current location*; then `bid 12 500` places a bid. Typed places/coordinates never count,
+  named map-picker pins are refused (`GEO_WA_REJECT_NAMED`), stale (>10 min) messages are refused, older messages never
+  override newer ones. Check on a real phone that "current location" messages are not rejected by the named-place rule.
+- **Reuse:** one valid check (default 60 min, admin-configurable) covers both channels for that person.
+- **Stored data:** coordinates rounded to ~100 m, deleted after 30 days.
+- **Not spoof-proof.** Browser GPS and WhatsApp locations are reported by the device and can be faked. Extra friction:
+  accuracy limit, rate limit (20 checks / 10 min), impossible-travel check (>500 km/h between checks), short expiry.
+  Strong proof of presence needs something else, e.g. a handover code exchanged at the meeting.
+- Only **bidding** is gated. Browsing is open; to also gate paying into escrow or signup, call `assertLocationOk` there.
+- Multi-server: config cache is per process (changes seen within 10 s); the rate limiter is in-process.
+- Migration: none needed. New collections (`geofences`, `geoaudits`, `locationchecks`) are created on first use; with no
+  GeoFence document the restriction is off.
 
 ## Not done / decisions for you
 - **Payments are simulated.** Real escrow needs a licensed payment provider and legal advice (RBI rules in India).

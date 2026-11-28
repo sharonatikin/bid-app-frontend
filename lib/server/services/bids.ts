@@ -2,6 +2,7 @@ import { env, MAX_REVISIONS, PAY_TTL } from '../env';
 import { HttpError } from '../errors';
 import { Ad, Bid, Order, type IAd, type IBid, type IOrder, type IUser } from '../models';
 import { notifyUserId } from '../notify';
+import { assertLocationOk, type Channel } from './geo';
 import { alias, inr, isEligible } from '../rules';
 import { Types } from 'mongoose';
 
@@ -21,8 +22,9 @@ const link = (path: string) => `${env.publicBaseUrl}${path}`;
  * minimum. That includes timing: the seller notification is fired AFTER we return, so a buyer cannot tell from
  * response time whether the seller was alerted.
  */
-export function placeBid(buyer: IUser, adNumber: number, rawAmount: unknown): Promise<IBid> {
+export function placeBid(buyer: IUser, adNumber: number, rawAmount: unknown, channel: Channel = 'web'): Promise<IBid> {
   return serial(`${buyer._id}:${adNumber}`, async () => {
+    await assertLocationOk(buyer, channel); // service-area rule, enforced here for every route into bidding
     const ad = await Ad.findOne({ adId: adNumber }).lean();
     if (!ad || !['active', 'reserved', 'sold'].includes(ad.status)) throw new HttpError(404, 'Ad not found');
     if (String(ad.sellerId) === String(buyer._id)) throw new HttpError(403, 'You cannot bid on your own ad');

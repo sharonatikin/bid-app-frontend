@@ -3,13 +3,17 @@ import { HttpError } from '../errors';
 import { Ad, Conversation, User, type IUser } from '../models';
 import { alias, inr } from '../rules';
 import { createAd, markSoldOffline, removeAd, sellerAds } from '../services/ads';
-import { acceptBid, eligibleBidsFor, sellerBidByAlias } from '../services/bids';
+import { acceptBid, eligibleBidsFor, placeBid, sellerBidByAlias } from '../services/bids';
 import { storeImage } from '../images';
 import { downloadMedia, sendButtons, sendText } from '../whatsapp';
-import { areaMenu, parseArea, parseRange } from './parse';
+import { areaMenu, parseArea, parsePrice, parseRange } from './parse';
+import { getFence, recordLocation } from '../services/geo';
 import { localityById } from '@/lib/localities';
 
-export type Msg = { type: 'text' | 'image' | 'button' | 'other'; text?: string; mediaId?: string; buttonId?: string };
+export type Msg = {
+  type: 'text' | 'image' | 'button' | 'location' | 'other'; text?: string; mediaId?: string; buttonId?: string;
+  lat?: number; lng?: number; label?: string; at?: number; // location messages
+};
 type Draft = { images?: string[]; title?: string; min?: number; max?: number; description?: string };
 
 const DAY = 24 * 3_600_000;
@@ -25,7 +29,7 @@ const MENU = [{ id: 'start_sell', title: 'Sell something' }, { id: 'my_ads', tit
 const HELP =
   'What would you like to do?\n\n' +
   '*sell*: post an ad\n*my ads*: see your ads\n*bids 12*: see bids on ad #12\n*accept 12 K4HC*: accept a bid\n' +
-  '*sold 12* / *remove 12*: close an ad\n*area*: change your neighbourhood\n*cancel*: stop what you are doing';
+  '*bid 12 500*: bid ₹500 on ad #12 (share your location first if asked)\n*sold 12* / *remove 12*: close an ad\n*area*: change your neighbourhood\n*cancel*: stop what you are doing';
 
 /** Entry point for every incoming WhatsApp message. The sender's number is their account. */
 export async function handleInbound(phone: string, msg: Msg) {
@@ -61,6 +65,8 @@ async function route(user: IUser, msg: Msg) {
     await clearConv(user);
     return sendText(user.phone, 'Okay, cancelled. Type *sell* whenever you want to post an ad.');
   }
+  // location shares are handled in any state (they never disturb a half-written ad)
+  if (msg.type === 'location') return locationShared(user, msg);
   // 3) in the middle of posting an ad
   if (['PHOTOS', 'TITLE', 'RANGE', 'DESC', 'CONFIRM'].includes(state)) {
     return sellStep(user, state, (conv?.draft ?? {}) as Draft, msg, raw, lower);
@@ -273,6 +279,15 @@ async function command(user: IUser, msg: Msg, raw: string, lower: string) {
     await acceptBid(user, String(bid._id));
     return sendText(phone, `✅ Accepted ${inr(bid.amount)}. The buyer has 24 hours to pay into escrow. I'll tell you as soon as they do. Don't hand the item over before that.`);
   }
+  const bidM = lower.match(/^bid\s+#?(\d+)\s+(?:rs\.?\s*|₹\s*)?([\d,.]+k?)$/);
+  if (bidM) {
+    const amount = parsePrice(bidM[2]);
+    if (!amount) return sendText(phone, 'Please send the bid like *bid 12 500* (ad number, then your price in rupees).');
+    // the service-area check is inside placeBid: no location, expired, or outside the area => an HttpError reply
+    const bid = await placeBid(user, Number(bidM[1]), amount, 'whatsapp');
+    const ad = await Ad.findById(bid.adId).select('title adId').lean();
+    return sendText(phone, `Bid placed: ${inr(bid.amount)} on #${ad?.adId} ${ad?.title ?? ''}. It stays valid for 48 hours. Send the same command again to change it. You pay nothing unless the seller accepts, and then only into escrow.`);
+  }
   const manage = lower.match(/^(sold|remove|delete)\s+#?(\d+)$/);
   if (manage) {
     const id = Number(manage[2]);
@@ -285,4 +300,21 @@ async function command(user: IUser, msg: Msg, raw: string, lower: string) {
   }
   if (lower === 'help' || lower === 'menu' || lower === '?') return sendText(phone, HELP);
   return sendButtons(phone, `Hi ${user.name}! What would you like to do?\n\nSend *help* to see all commands.`, MENU);
+}
+
+/** A WhatsApp location message: check it against the service area (never trust typed place names or coordinates). */
+async function locationShared(user: IUser, msg: Msg) {
+  const phone = user.phone;
+  const f = await getFence();
+  if (!f.enabled) return sendText(phone, 'Thanks! No location check is needed right now.');
+  // Searching for a place in WhatsApp's picker gives a named pin: that says where they LOOKED, not where they ARE.
+  if (msg.label && env.geoRejectNamedPlaces) {
+    return sendText(phone, 'That looks like a place picked on the map. Please tap the 📎 attach icon → *Location* → *Send your current location*.');
+  }
+  const r = await recordLocation(user, 'whatsapp', { lat: msg.lat, lng: msg.lng, sourceAt: msg.at ? new Date(msg.at) : undefined });
+  if (r.ignored) return sendText(phone, 'I already have a newer location from you, so I ignored that older one.');
+  if (r.inside) {
+    return sendText(phone, `✅ Location confirmed: you are within ${f.name}. You can bid for the next ${f.ttlMinutes} minutes, for example *bid 12 500*.`);
+  }
+  return sendText(phone, `Sorry, bidding is limited to people within ${f.radiusKm} km of ${f.name}, and you appear to be outside it. If you are on the move, share your current location again when you are in the area.`);
 }

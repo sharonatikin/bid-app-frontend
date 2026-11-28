@@ -186,5 +186,93 @@ console.log('admin');
   ok((await b.req('PATCH', '/admin/ads/2', { status: 'hidden' })).status >= 400, 'admin needs token');
 }
 
+
+console.log('service area (location restriction)');
+{
+  await new Browser().post('/dev/reset');
+  const A = await as('asha'), K = await as('kiran'), D = await as('dev'), M = await as('meena'); // Meena = admin (ADMIN_PHONES)
+  const CENTRE = { lat: 12.9352, lng: 77.6245 };
+  const IN = { lat: 12.94, lng: 77.63 }, OUT = { lat: 12.9952, lng: 77.6245 }; // ~0.7 km and ~6.7 km away
+  const hav = (a, b) => { const r = (d) => (d * Math.PI) / 180, dl = r(b.lat - a.lat), dn = r(b.lng - a.lng);
+    const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dn / 2) ** 2; return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h))); };
+  const fence = (o = {}) => ({ name: 'Koramangala', ...CENTRE, radiusKm: 5, enabled: true, ttlMinutes: 60, maxAccuracyM: 1000, ...o });
+  const put = (b, o) => b.req('PUT', '/admin/location', fence(o));
+  const verify = (b, p, extra = {}) => b.post('/location/verify', { ...p, ...extra });
+  const bid = (b, amt = 500) => b.post('/ads/7/bids', { amount: amt });
+
+  // --- admin
+  ok((await new Browser().get('/admin/location')).status === 401, 'admin API needs sign-in');
+  ok((await A.get('/admin/location')).status === 403, 'non-admin cannot read admin config');
+  ok((await A.req('PUT', '/admin/location', fence())).status === 403, 'non-admin cannot change it');
+  ok((await M.get('/admin/location')).data.fence.enabled === false, 'restriction is off by default');
+  ok((await bid(A)).status < 300, 'bidding works while the restriction is off');
+  ok((await put(M, { radiusKm: -1 })).status === 422, 'rejects negative radius');
+  ok((await put(M, { lat: 91 })).status === 422, 'rejects latitude 91');
+  ok((await put(M, { enabled: 'yes' })).status === 422, 'rejects non-boolean enabled');
+  ok((await put(M, { name: '' })).status === 422, 'rejects empty name');
+  const saved = await put(M); ok(saved.status === 200 && saved.data.fence.enabled && saved.data.fence.version >= 1, 'admin enables the restriction', JSON.stringify(saved.data));
+  ok(saved.data.audit.length >= 1 && /^\+91/.test(saved.data.audit[0].admin), 'change is audit-logged (masked admin number)');
+  const st = (await A.get('/location/status')).data;
+  ok(st.enabled && !st.verified && st.areaName === 'Koramangala' && !('lat' in st), 'buyers see status but not the centre point');
+
+  // --- web: direct API without a check
+  const direct = await bid(A, 520); ok(direct.status === 403 && direct.data.code === 'LOCATION_REQUIRED', 'direct bid API call without location is refused', JSON.stringify(direct.data));
+  ok((await new Browser().post('/location/verify', IN)).status === 401, 'verify needs sign-in');
+  // --- invalid input
+  const inv = async (p, name) => { const r = await verify(A, p); ok(r.status === 422 && r.data.code === 'LOCATION_INVALID', name, JSON.stringify(r.data)); };
+  await inv({}, 'missing location -> 422'); await inv({ lat: 'abc', lng: 'x' }, 'non-numeric -> 422'); await inv({ lat: '12.94', lng: '77.63' }, 'numeric strings are refused');
+  await inv({ lat: 999, lng: 77 }, 'latitude out of range'); await inv({ lat: 0, lng: 0 }, '(0,0) placeholder refused'); await inv({ lat: null, lng: null }, 'null refused');
+  const acc = await verify(A, IN, { accuracy: 5000 }); ok(acc.status === 422 && acc.data.code === 'LOCATION_INACCURATE', 'too-imprecise fix refused');
+  ok((await bid(A)).status === 403, 'still cannot bid after bad attempts');
+  // --- outside, then inside
+  const out = await verify(A, OUT); ok(out.status === 200 && out.data.inside === false && !('distanceKm' in out.data), 'outside the radius: reported outside, distance not revealed');
+  const outBid = await bid(A); ok(outBid.status === 403 && outBid.data.code === 'LOCATION_OUTSIDE', 'outside user cannot bid');
+  const inn = await verify(A, IN, { accuracy: 30 }); ok(inn.status === 200 && inn.data.inside === true && inn.data.verified === true, 'inside the radius: verified');
+  ok((await bid(A, 520)).status < 300, 'verified inside user can bid');
+  const far = await verify(A, { lat: 28.6139, lng: 77.209 }); ok(far.status === 403 && far.data.code === 'LOCATION_SUSPICIOUS', 'impossible jump (Bengaluru -> Delhi in seconds) refused');
+  // --- expiry
+  ok((await new Browser().post('/dev/expire-location')).data.expired >= 1, 'test helper expired the checks');
+  const exp = await bid(A, 530); ok(exp.status === 403 && exp.data.code === 'LOCATION_EXPIRED', 'expired verification is refused');
+  // --- exact boundary
+  const d = hav(CENTRE, IN);
+  await put(M, { radiusKm: d }); const edge = await verify(K, IN); ok(edge.data.inside === true, 'exactly on the boundary counts as inside', JSON.stringify(edge.data));
+  await put(M, { radiusKm: d - 1e-6 }); const edge2 = await verify(K, IN); ok(edge2.data.inside === false, 'a hair outside the boundary is outside');
+  // --- changing settings invalidates old checks everywhere
+  await put(M, { radiusKm: 5 }); await verify(A, IN);
+  ok((await bid(A, 540)).status < 300, 'A verified under current settings');
+  await put(M, { radiusKm: 4 });
+  const stale = await bid(A, 541); ok(stale.status === 403 && stale.data.code === 'LOCATION_REQUIRED', 'admin change makes earlier checks invalid (website)');
+  // --- disable
+  await put(M, { radiusKm: 4, enabled: false });
+  ok((await bid(D, 500)).status < 300, 'disabled restriction: bidding open to all again');
+  ok((await M.get('/admin/location')).data.audit.length >= 6, 'every change is in the audit log');
+
+  // --- WhatsApp (same central setting)
+  await put(M, { radiusKm: 5 });
+  const DEV = '919800000003', ASHA = '919800000001';
+  const loc = (from, p, extra = {}, ageSec = 0) => wa(from, { type: 'location', location: { latitude: p.lat, longitude: p.lng, ...extra }, timestamp: String(Math.floor(Date.now() / 1000) - ageSec) });
+  await say(DEV, 'bid 7 500');
+  let t = await lastText(DEV); ok(/current location/i.test(t), 'WhatsApp bid without a shared location asks for it', t);
+  await say(DEV, 'I am in Koramangala, lat 12.9352 lng 77.6245');
+  await say(DEV, 'bid 7 500'); ok(/current location/i.test(await lastText(DEV)), 'typed place/coordinates do not count');
+  await loc(DEV, IN, { name: 'Koramangala Social' }); ok(/current location/i.test(await lastText(DEV)), 'a named place from the map picker is refused');
+  await loc(DEV, IN, {}, 11 * 60); ok(/too old/i.test(await lastText(DEV)), 'stale location message refused');
+  await loc(DEV, OUT); t = await lastText(DEV); ok(/outside/i.test(t), 'WhatsApp location outside the radius is rejected', t);
+  await say(DEV, 'bid 7 500'); ok(!/Bid placed/.test(await lastText(DEV)), 'WhatsApp bid refused while outside');
+  await loc(DEV, { lat: 0, lng: 0 }); ok(/not valid/i.test(await lastText(DEV)), 'invalid WhatsApp coordinates refused');
+  await loc(DEV, IN); t = await lastText(DEV); ok(/confirmed/i.test(t), 'WhatsApp location inside is confirmed', t);
+  await loc(DEV, OUT, {}, 90); ok(/newer location/i.test(await lastText(DEV)), 'out-of-order (older) location is ignored');
+  await say(DEV, 'bid 7 500'); t = await lastText(DEV); ok(/Bid placed/.test(t), 'WhatsApp bid works after a valid location', t);
+  ok(!/minimum|eligible/i.test(t), 'WhatsApp bid reply does not reveal eligibility');
+  // buyer who verified on WhatsApp is also known to the website (one account, one setting)
+  const Dweb = await as('dev'); ok((await Dweb.get('/location/status')).data.verified === true, 'a WhatsApp check also counts on the website for the same person');
+  // admin change is seen by the bot at once
+  await put(M, { radiusKm: 3 });
+  await say(DEV, 'bid 7 510'); ok(/current location/i.test(await lastText(DEV)), 'WhatsApp bot uses the updated settings (re-verify required)');
+  await new Browser().post('/dev/expire-location');
+  await put(M, { radiusKm: 3, enabled: false });
+  await say(ASHA, 'bid 7 450'); ok(/Bid placed/.test(await lastText(ASHA)), 'WhatsApp bidding open when restriction is disabled');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
