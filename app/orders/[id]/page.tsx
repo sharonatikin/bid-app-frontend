@@ -8,6 +8,7 @@ import { api } from '@/lib/client/api';
 import { useApi, useRequireUser } from '@/lib/client/useApi';
 import { inr, timeAgo, timeLeft } from '@/lib/client/format';
 import { Chat } from '@/components/Chat';
+import { DeliveryPanel } from '@/components/DeliveryPanel';
 import { Stepper } from '@/components/Stepper';
 import { Empty, ErrorNote, OrderPill } from '@/components/Ui';
 import { btnClass, btns, hSm, mutedSm, pageTitleTight, panel, skeletonTall, subLine, ticks } from '@/lib/client/ui';
@@ -59,13 +60,13 @@ export default function OrderPage() {
         return buyer ? (
           <>
             <h2 className={hSm}>Your {money} is held safely</h2>
-            <p>Meet {o.counterpart} in a public place around {o.pickupArea} and check the item. Nothing is released until you accept it.</p>
+            <p>{o.delivery.mode === 'porter' ? 'Your Porter delivery is set up below. Check the item when it arrives. Nothing is released until you accept it.' : <>Meet {o.counterpart} in a public place around {o.pickupArea} and check the item. Nothing is released until you accept it.</>}</p>
             <DisputeBlock confirm={confirmDispute} setConfirm={setConfirmDispute} onDispute={() => run('dispute')} busy={busy === 'dispute'} />
           </>
         ) : (
           <>
             <h2 className={hSm}>{money} is secured in escrow</h2>
-            <p>It&apos;s safe to hand the item over. After the handover, mark it below. You&apos;ll be paid when the buyer accepts it.</p>
+            <p>{o.delivery.mode === 'porter' ? 'The buyer is using Porter. Once the rider is booked, hand the item over only to the rider, then mark it below. ' : 'It\u2019s safe to hand the item over. After the handover, mark it below. '}You&apos;ll be paid when the buyer accepts it.</p>
             <div className={btns}><button className={btnClass()} onClick={() => run('handover')} disabled={!!busy}>{busy === 'handover' ? 'Saving…' : 'Mark as handed over'}</button></div>
           </>
         );
@@ -112,6 +113,7 @@ export default function OrderPage() {
           </section>
         </div>
         <div>
+          <DeliveryPanel order={o} onChange={reload} />
           {(chatOpen || o.status === 'completed' || o.status === 'disputed') && <Chat orderId={o.id} role={o.role} open={chatOpen} />}
           <section className={panel()}>
             <h2 className={hSm}>Stay safe</h2>

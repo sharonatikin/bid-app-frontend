@@ -1,6 +1,7 @@
 // All configuration in one place. Read lazily (getters) so `next build` never needs secrets.
 const flag = (v: string | undefined) => v === 'true';
 const prod = () => process.env.NODE_ENV === 'production';
+
 export const env = {
   get mongoUri() { return process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/preowned'; },
   /** Signs login codes and session tokens. REQUIRED (16+ chars) in production. */
@@ -42,6 +43,19 @@ export const env = {
 
 /** No WhatsApp token = messages are recorded to the outbox instead of being sent. */
 export const isDryRun = () => !env.wa.token;
+
+/** Porter delivery (https://porter.in/api-integrations). No PORTER_API_KEY = dry-run: fake quotes and bookings so you can test the flow. */
+export const porterEnv = {
+  get apiKey() { return process.env.PORTER_API_KEY || ''; },
+  /** Use the UAT/sandbox URL Porter gave you while testing. Check the exact base URL in the docs that came with your credentials. */
+  get baseUrl() { return (process.env.PORTER_BASE_URL || 'https://pfe-apigw.porter.in').replace(/\/$/, ''); },
+  /** Shared secret you add to the webhook URL you give Porter: /api/porter/webhook?token=... */
+  get webhookToken() { return process.env.PORTER_WEBHOOK_TOKEN || ''; },
+  /** Porter's order API needs city and state; one service area = one city, so they are configured here. */
+  get city() { return process.env.PORTER_CITY || 'Bengaluru'; },
+  get state() { return process.env.PORTER_STATE || 'Karnataka'; },
+};
+export const porterDryRun = () => !porterEnv.apiKey;
 
 export const MAX_IMAGES = 5;
 export const HOUR = 3_600_000;

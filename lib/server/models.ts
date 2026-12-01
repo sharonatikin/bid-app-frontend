@@ -41,6 +41,19 @@ export interface IBid {
   updatedAt: Date;
 }
 export type OrderState = 'awaiting_payment' | 'in_escrow' | 'handed_over' | 'completed' | 'disputed' | 'cancelled';
+export type FulfilmentMode = 'pickup' | 'porter';
+export type DeliveryState = 'choosing' | 'ready' | 'booking' | 'booked' | 'accepted' | 'live' | 'delivered';
+export interface IDeliveryPoint { lat: number; lng: number; address: string; landmark: string; pincode: string }
+export interface IDelivery {
+  pickup: IDeliveryPoint | null; // set by the SELLER, must be inside the service area
+  drop: IDeliveryPoint | null; // set by the BUYER, must be inside the service area
+  status: DeliveryState;
+  fare: number | null; // INR: Porter's quote, later the booked fare
+  porterOrderId: string | null;
+  trackingUrl: string | null;
+  requestId: string | null; // our idempotency key sent to Porter
+  error: string | null; // last Porter error, shown to the buyer
+}
 export interface IOrder {
   _id: Types.ObjectId;
   adId: Types.ObjectId;
@@ -53,6 +66,8 @@ export interface IOrder {
   events: { at: Date; label: string }[];
   messages: { _id: Types.ObjectId; from: 'buyer' | 'seller'; text: string; at: Date }[];
   chatNotifiedAt: { buyer: Date | null; seller: Date | null };
+  fulfilment?: FulfilmentMode; // missing on older orders = 'pickup'
+  delivery?: IDelivery | null;
   createdAt: Date;
 }
 export interface INotification {
@@ -166,6 +181,18 @@ const bidSchema = new Schema<IBid>({
 });
 bidSchema.index({ adId: 1, buyerId: 1, state: 1 });
 
+const pointSchema = new Schema<IDeliveryPoint>({ lat: Number, lng: Number, address: String, landmark: String, pincode: String }, { _id: false });
+const deliverySchema = new Schema<IDelivery>({
+  pickup: { type: pointSchema, default: null },
+  drop: { type: pointSchema, default: null },
+  status: { type: String, default: 'choosing' },
+  fare: { type: Number, default: null },
+  porterOrderId: { type: String, default: null },
+  trackingUrl: { type: String, default: null },
+  requestId: { type: String, default: null },
+  error: { type: String, default: null },
+}, { _id: false });
+
 const orderSchema = new Schema<IOrder>({
   adId: { type: ObjectId, required: true },
   bidId: { type: ObjectId, required: true, index: true },
@@ -180,9 +207,12 @@ const orderSchema = new Schema<IOrder>({
     buyer: { type: Date, default: null },
     seller: { type: Date, default: null },
   },
+  fulfilment: { type: String, enum: ['pickup', 'porter'], default: 'pickup' },
+  delivery: { type: deliverySchema, default: null },
   createdAt: { type: Date, default: Date.now },
 });
 orderSchema.index({ status: 1, payDeadline: 1 });
+orderSchema.index({ 'delivery.porterOrderId': 1 }, { sparse: true });
 
 const counterSchema = new Schema<{ _id: string; seq: number }>({ _id: String, seq: { type: Number, default: 0 } });
 const processedSchema = new Schema<{ _id: string; createdAt: Date }>({ _id: String, createdAt: { type: Date, default: Date.now } });

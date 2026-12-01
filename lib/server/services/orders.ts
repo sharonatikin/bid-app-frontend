@@ -45,6 +45,9 @@ export async function advance(user: IUser, idStr: string, action: string): Promi
   const step = STEPS[action as keyof typeof STEPS];
   if (!step) throw new HttpError(404, 'Unknown action');
   if (role !== step.by) throw new HttpError(409, 'That action is not available right now');
+  if (action === 'handover' && cur.fulfilment === 'porter' && !['booked', 'accepted', 'live', 'delivered'].includes(cur.delivery?.status ?? '')) {
+    throw new HttpError(409, 'Porter delivery is chosen for this order. The buyer needs to book the rider first.');
+  }
 
   const labels: Record<string, string> = {
     pay: `Buyer paid ${inr(cur.amount)}. The money is held in escrow`,

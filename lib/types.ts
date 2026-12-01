@@ -93,6 +93,29 @@ export type LocationStatus = {
 
 export type TimelineEvent = { at: string; label: string };
 
+/** Where the buyer gets the item: meet the seller, or a Porter rider collects it from the seller and brings it to the buyer. */
+export type Fulfilment = 'pickup' | 'porter';
+export type DeliveryStatus = 'choosing' | 'ready' | 'booking' | 'booked' | 'accepted' | 'live' | 'delivered';
+export type DeliveryPoint = { lat: number; lng: number; address: string; landmark: string; pincode: string };
+
+/** Each person only ever gets THEIR OWN point back (buyer: drop, seller: pickup). The other side's exact spot is never sent. */
+export type DeliveryView = {
+  mode: Fulfilment;
+  status: DeliveryStatus;
+  mine: DeliveryPoint | null;
+  otherSet: boolean;
+  fare: number | null;
+  trackingUrl: string | null;
+  /** can this person still change the delivery choice / their point */
+  canEdit: boolean;
+  /** buyer only: paid into escrow, both points set, not booked yet */
+  canBook: boolean;
+  canCancelBooking: boolean;
+  areaName: string | null;
+  radiusKm: number | null;
+  error: string | null;
+};
+
 export type OrderView = {
   id: string;
   adId: string;
@@ -106,6 +129,7 @@ export type OrderView = {
   pickupArea: string;
   payDeadline: string;
   timeline: TimelineEvent[];
+  delivery: DeliveryView;
 };
 
 export type ChatMessage = { id: string; from: 'buyer' | 'seller'; text: string; at: string };
