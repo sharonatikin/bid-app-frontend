@@ -1,8 +1,9 @@
 import { Conversation, LocationCheck, Order, Otp, Processed, Session } from '../models';
 import { connect } from '../db';
 import { cancelOrder } from './orders';
+import { retryPayments } from './payments';
 
-/** Housekeeping: lapse unpaid orders (re-opening the ad), and delete old codes, sessions, drafts and webhook ids. */
+/** Housekeeping: lapse unpaid orders (re-opening the ad), finish pending payouts/refunds, and delete old codes, sessions, drafts and webhook ids. */
 export async function sweep() {
   await connect();
   const now = Date.now();
@@ -10,6 +11,7 @@ export async function sweep() {
   for (const o of due) {
     await cancelOrder(o._id, 'Payment window expired', null).catch(() => undefined); // already handled elsewhere = fine
   }
+  await retryPayments().catch((e) => console.error('payment retry failed', e)); // pending releases/refunds, unconfirmed payments
   await Promise.all([
     Otp.deleteMany({ expiresAt: { $lt: new Date(now - 3_600_000) } }),
     Session.deleteMany({ expiresAt: { $lt: new Date(now) } }),

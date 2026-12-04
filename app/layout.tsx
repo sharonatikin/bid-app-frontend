@@ -17,7 +17,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Providers>
           <Header />
           <main className={wrap}>{children}</main>
-          <footer className={`${wrap} text-muted text-[.8rem] pt-8 pb-10`}>Demo build: payments are simulated and no real money moves.</footer>
+          <footer className={`${wrap} text-muted text-[.8rem] pt-8 pb-10`}>Payments are held in escrow until you accept the item.</footer>
         </Providers>
       </body>
     </html>

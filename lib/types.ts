@@ -116,6 +116,36 @@ export type DeliveryView = {
   error: string | null;
 };
 
+/**
+ * Money side of an order. Buyer pays total = item + delivery fee (home delivery only). Only the item price is escrowed
+ * for the seller. Sellers never see the delivery fee.
+ */
+export type PaymentView = {
+  state: 'unpaid' | 'held' | 'released' | 'refunded';
+  itemAmount: number;
+  deliveryFee: number | null; // buyer only; null until the Porter fare is known
+  total: number | null;
+  /** no Razorpay keys on the server: "paying" is simulated */
+  demo: boolean;
+  /** why the buyer cannot pay yet, in words */
+  blocked: string | null;
+  canPay: boolean;
+};
+
+/** What Razorpay Checkout needs to open (from POST /orders/:id/payment). */
+export type CheckoutInfo = {
+  demo: boolean;
+  keyId: string;
+  rzpOrderId: string;
+  amountPaise: number;
+  currency: 'INR';
+  itemAmount: number;
+  deliveryFee: number;
+  total: number;
+  title: string;
+  prefill: { name: string; contact: string };
+};
+
 export type OrderView = {
   id: string;
   adId: string;
@@ -130,6 +160,7 @@ export type OrderView = {
   payDeadline: string;
   timeline: TimelineEvent[];
   delivery: DeliveryView;
+  payment: PaymentView;
 };
 
 export type ChatMessage = { id: string; from: 'buyer' | 'seller'; text: string; at: string };

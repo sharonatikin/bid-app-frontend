@@ -11,7 +11,8 @@ MongoDB storage (Mongoose) and photo storage (MongoDB GridFS, served to the fron
 - **Buyers** see only the top of the range ("asking"). They can bid any amount up to it. Bids below the seller's minimum
   are stored but never shown to the seller, and the buyer's response is identical either way (no probing).
 - The seller sees eligible bids anonymously (`Bidder AB12`), accepts one (on the web or `accept <ad> <code>` on WhatsApp).
-- Buyer pays into **escrow**, seller hands over, buyer accepts and the funds are released.
+- Buyer chooses **self pickup** (free) or **home delivery with Porter** (fare added), pays into **escrow** with Razorpay,
+  seller hands over, buyer accepts and the funds are released.
   `awaiting_payment → in_escrow → handed_over → completed` (or `disputed`, `cancelled` before payment).
 - **Website login** = phone number + 6-digit code sent to that WhatsApp number. Session is an httpOnly cookie, so a bid
   survives refresh and works from any browser you sign in on.
@@ -30,7 +31,8 @@ The app refuses to start if either dev flag is on together with a real WhatsApp 
 
 Tests (app running with `ALLOW_DEV_ENDPOINTS=true DEV_SHOW_OTP=true WA_APP_SECRET=testsecret AUTH_SECRET=<16+ chars>`):
 ```bash
-npm run test:api     # 117 end-to-end checks (add ADMIN_PHONES=919800000005 when starting the app)
+npm run test:api     # end-to-end checks in demo-payment mode (add ADMIN_PHONES=919800000005 when starting the app)
+npm run test:payments # real Razorpay path against the mock, see "Payments" (needs the extra env there; ~70 s)
 ```
 
 ## WhatsApp / Meta setup
@@ -41,6 +43,37 @@ npm run test:api     # 117 end-to-end checks (add ADMIN_PHONES=919800000005 when
    **utility** template "Preowned update: {{1}}" (`WA_TPL_UPDATE`). Templates are needed to message people more than 24 h
    after their last message; inside 24 h normal text is used.
 4. Set `NEXT_PUBLIC_WA_NUMBER` (digits only) so the website can link to your bot.
+
+## Payments: Razorpay escrow
+Uses **Razorpay Route** "hold" transfers, the Razorpay-native way to hold money between two parties.
+```
+Buyer pays item + (Porter fare)  -->  Razorpay Checkout  -->  captured
+   item price = transfer to the seller's linked account, ON HOLD   (the Porter fare stays with you, to pay Porter)
+Buyer accepts the item  -->  PATCH /v1/transfers/:id {on_hold:false}  -->  Razorpay settles the seller
+Dispute resolved for the buyer / payment no longer valid  -->  full refund (reverse_all pulls the held transfer back)
+```
+- **Pickup or delivery** is chosen by the buyer on the order page *before* paying (two option cards with the price). For
+  delivery both spots (buyer drop, seller pickup) must be set and the fare known first, so the buyer pays one clear total.
+  The choice, both spots and the fare are **locked once paid**; changing them before paying voids any open checkout.
+- **Safety:** the browser's success callback is signature-checked *and* the payment is re-fetched from Razorpay (order id,
+  amount, status). The webhook, the browser callback and the sweep all call one idempotent `settle()`. Money that arrives for a
+  voided/cancelled order is refunded automatically. Release and refund are stored as intents and retried by the sweep.
+  A sweep also asks Razorpay about payments whose browser/webhook never reported back (buyer closed the tab).
+- **Setup**
+  1. Razorpay Dashboard → enable **Route**. Env: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`.
+  2. Webhook URL `https://<domain>/api/razorpay/webhook`, same secret, events `payment.authorized`, `payment.captured`, `order.paid`.
+  3. Every seller needs a Route **linked account** (`acc_…`, KYC'd in the Razorpay Dashboard). Link it to their number as an
+     admin: `PUT /api/admin/users/payout-account {"phone":"98…","accountId":"acc_…"}`. Until then buyers can't pay that seller
+     (the seller is told on WhatsApp).
+  4. Disputes: `POST /api/admin/orders/:id/resolve {"outcome":"release"|"refund"}` (signed in as an admin).
+- **No Razorpay keys = demo mode:** the old simulated "Pay (demo)" button, only when `ALLOW_DEV_ENDPOINTS=true` or not in
+  production. A production server without keys refuses payments instead of giving items away. A `rzp_live_` key together with
+  the dev flags refuses to start.
+- **Test it without Razorpay:** `node scripts/mock-razorpay.mjs`, start the app with `RAZORPAY_BASE_URL=http://127.0.0.1:4010
+  RAZORPAY_KEY_ID=rzp_test_mock RAZORPAY_KEY_SECRET=mocksecret RAZORPAY_WEBHOOK_SECRET=whsecret`, then `npm run test:payments`.
+- **Porter fare:** the buyer pays Porter's *quoted* fare. If Porter's final fare differs, you absorb the difference.
+  A refund returns the full amount including the fare, whether or not a rider was already booked.
+- Check the Razorpay field names against your account's docs (`lib/server/razorpay.ts` is the only place to adjust).
 
 ## Location restriction (service area)
 Bidding can be limited to a circle (centre + radius) set by an admin. One MongoDB document (`GeoFence`) is the only setting;
@@ -70,7 +103,8 @@ WhatsApp --location message (webhook)------------------> recordLocation --> Loca
   GeoFence document the restriction is off.
 
 ## Not done / decisions for you
-- **Payments are simulated.** Real escrow needs a licensed payment provider and legal advice (RBI rules in India).
+- **Check the legal side of holding money** (RBI payment-aggregator rules). Route holds the money at Razorpay, but get advice.
+- Seller payout onboarding is manual (admin links a Razorpay linked account per seller); there is no seller-facing UI for it.
 - Auto-release after N days if the buyer never responds; dispute handling workflow; handover code (OTP at meet-up).
 - Admin has an API only (`PATCH /api/admin/ads/:id` with `x-admin-token`), no UI.
 - Rate limiting and the per-person message queue are in-process: for several servers use Redis/Mongo-based versions.

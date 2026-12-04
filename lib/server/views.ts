@@ -7,6 +7,7 @@ import { distanceKm, localityById } from '@/lib/localities';
 import { env, MAX_REVISIONS } from './env';
 import { imageUrl } from './images';
 import { deliveryView } from './services/delivery';
+import { paymentView } from './services/payments';
 import { Ad, Bid, Order, User, type IAd, type IBid, type IOrder, type IUser } from './models';
 import { maskPhone } from './phone';
 import { alias, bidExpiresAt, isEligible, isExpired } from './rules';
@@ -160,6 +161,7 @@ export async function orderView(o: IOrder, role: 'buyer' | 'seller'): Promise<Or
     payDeadline: o.payDeadline.toISOString(),
     timeline: o.events.map((e) => ({ at: e.at.toISOString(), label: e.label })),
     delivery: await deliveryView(o, role),
+    payment: await paymentView(o, role),
   };
 }
 

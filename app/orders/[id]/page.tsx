@@ -9,6 +9,7 @@ import { useApi, useRequireUser } from '@/lib/client/useApi';
 import { inr, timeAgo, timeLeft } from '@/lib/client/format';
 import { Chat } from '@/components/Chat';
 import { DeliveryPanel } from '@/components/DeliveryPanel';
+import { PayCard } from '@/components/PayCard';
 import { Stepper } from '@/components/Stepper';
 import { Empty, ErrorNote, OrderPill } from '@/components/Ui';
 import { btnClass, btns, hSm, mutedSm, pageTitleTight, panel, skeletonTall, subLine, ticks } from '@/lib/client/ui';
@@ -40,19 +41,12 @@ export default function OrderPage() {
     switch (o.status) {
       case 'awaiting_payment':
         return buyer ? (
-          <>
-            <h2 className={hSm}>Pay {money} into escrow</h2>
-            <p>The seller accepted your bid. Pay within <b>{timeLeft(o.payDeadline)}</b> to secure the item. The seller does not get the money yet.</p>
-            <div className={btns}>
-              <button className={btnClass()} onClick={() => run('pay')} disabled={!!busy}>{busy === 'pay' ? 'Processing…' : `Pay ${money} (demo)`}</button>
-              <button className={btnClass('ghost')} onClick={() => run('cancel')} disabled={!!busy}>Cancel</button>
-            </div>
-            <p className={mutedSm}>Demo: no real payment happens. A live version uses a payment provider that can hold funds until you accept the item.</p>
-          </>
+          <PayCard order={o} onChange={reload} onCancel={() => run('cancel')} cancelling={busy === 'cancel'} />
         ) : (
           <>
             <h2 className={hSm}>Waiting for the buyer to pay</h2>
             <p>They have <b>{timeLeft(o.payDeadline)}</b>. <b>Don&apos;t hand over the item</b> until this page says the payment is in escrow.</p>
+            {o.delivery.mode === 'porter' && <p>The buyer wants <b>home delivery with Porter</b>. {o.delivery.mine ? 'Your pickup spot is saved.' : <>Please set your <b>pickup location</b> in the Porter panel so they can pay.</>}</p>}
             <div className={btns}><button className={btnClass('ghost')} onClick={() => run('cancel')} disabled={!!busy}>Cancel order</button></div>
           </>
         );

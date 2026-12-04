@@ -7,7 +7,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:api": "node scripts/api-test.mjs"
+    "test:api": "node scripts/api-test.mjs",
+    "test:payments": "node scripts/payment-test.mjs",
+    "mock:razorpay": "node scripts/mock-razorpay.mjs"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

@@ -8,19 +8,21 @@ import { inr } from '../rules';
 import type { DeliveryView } from '../../types';
 import { getFence, haversineKm, validCoords } from './geo';
 import { orderFor, type Role } from './orders';
+import { voidOpenPayments } from './payments';
 
 /*
  * Porter delivery for an order. The buyer chooses "Porter" and sets the DROP point; the seller sets the PICKUP point.
  * Both points must be inside the admin's service area (the same fence that limits bidding), so riders only ever work
  * inside the area the app serves. Exact points are private: each person only gets their own back.
  *
- *   choosing --(both points set)--> ready --book(buyer, after paying escrow)--> booking --> booked
+ *   choosing --(both points set)--> ready --(buyer pays item + fare into escrow)-- book(buyer) --> booking --> booked
  *   booked --> accepted (rider assigned) --> live (picked up) --> delivered        cancel: booked|accepted --> ready
  */
 
 const fire = (p: Promise<unknown>) => void p.catch((e) => console.error('notification failed', e));
 const link = (o: Pick<IOrder, '_id'>) => `${env.publicBaseUrl}/orders/${o._id}`;
-const OPEN_ORDER: IOrder['status'][] = ['awaiting_payment', 'in_escrow'];
+// The buyer pays item + delivery fee in one go, so pickup/delivery, both spots and the fare are locked once paid.
+const OPEN_ORDER: IOrder['status'][] = ['awaiting_payment'];
 const OPEN_DELIVERY: DeliveryState[] = ['choosing', 'ready'];
 const event = (label: string) => ({ at: new Date(), label });
 
@@ -93,6 +95,7 @@ export async function deliveryAction(user: IUser, idStr: string, input: Input): 
       const ev = porterMode ? 'Buyer chose Porter delivery' : 'Buyer will collect the item in person';
       const ok = await Order.updateOne(filter, { $set: set, $push: { events: event(ev) } });
       if (!ok.matchedCount) throw bad();
+      await voidOpenPayments(cur._id); // a checkout opened for the old choice must not be honoured
       if (porterMode && (cur.fulfilment ?? 'pickup') !== 'porter') {
         const title = (await Ad.findById(cur.adId).select('title').lean())?.title ?? 'your item';
         fire(notifyUserId(cur.sellerId, 'delivery', `The buyer wants "${title}" delivered by Porter. Please set your pickup location: ${link(cur)}`));
@@ -111,6 +114,7 @@ export async function deliveryAction(user: IUser, idStr: string, input: Input): 
         { $set: { [`delivery.${field}`]: point, 'delivery.fare': null, 'delivery.error': null }, $push: { events: event(role === 'buyer' ? 'Buyer set the drop location' : 'Seller set the pickup location') } },
       );
       if (!ok.matchedCount) throw bad();
+      await voidOpenPayments(cur._id); // the fare changes with the route
       const fresh = await Order.findById(cur._id).lean();
       const both = !!fresh?.delivery?.pickup && !!fresh?.delivery?.drop;
       await Order.updateOne({ _id: cur._id, 'delivery.status': { $in: OPEN_DELIVERY } }, { $set: { 'delivery.status': both ? 'ready' : 'choosing' } });
@@ -121,10 +125,11 @@ export async function deliveryAction(user: IUser, idStr: string, input: Input): 
     case 'quote': {
       if (role !== 'buyer') throw new HttpError(403, 'Only the buyer can request a fare');
       const d = cur.delivery;
+      if (cur.status !== 'awaiting_payment') throw bad();
       if (!d?.pickup || !d.drop || d.status !== 'ready') throw new HttpError(409, 'Both the pickup and drop locations are needed first');
       if (!rateLimit(`porterquote:${cur._id}`, 6, 10 * 60_000)) throw new HttpError(429, 'Too many fare checks. Please wait a few minutes.');
       const fare = await porter.getQuote(d.pickup, d.drop, await contact(user));
-      await Order.updateOne({ _id: cur._id, 'delivery.status': 'ready' }, { $set: { 'delivery.fare': fare, 'delivery.error': null } });
+      await Order.updateOne({ _id: cur._id, status: 'awaiting_payment', 'delivery.status': 'ready' }, { $set: { 'delivery.fare': fare, 'delivery.error': null } });
       return done();
     }
 

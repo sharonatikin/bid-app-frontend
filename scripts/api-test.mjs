@@ -129,6 +129,36 @@ console.log('escrow');
   ok((await asha.get('/ads/1')).data.status === 'active', 'ad reopens after cancel');
 }
 
+console.log('pickup or home delivery (Porter), demo payments');
+{
+  const bid = (await meena.get('/seller/ads')).data.find((x) => x.ad.id === '3').bids.find((b) => b.amount === 17000);
+  const acc = await meena.post('/bids/' + bid.id + '/accept'); const oid = acc.data.id;
+  const pt = (lat, lng, a) => ({ action: 'set_point', lat, lng, address: a, landmark: '', pincode: '560034' });
+  const v0 = (await kiran.get(`/orders/${oid}`)).data;
+  ok(v0.delivery.mode === 'pickup' && v0.payment.total === 17000 && v0.payment.deliveryFee === 0, 'default is self pickup, no fee', JSON.stringify(v0.payment));
+  ok((await meena.post(`/orders/${oid}/delivery`, { action: 'set_mode', mode: 'porter' })).status === 403, 'seller cannot choose delivery');
+  ok((await asha.post(`/orders/${oid}/delivery`, { action: 'set_mode', mode: 'porter' })).status === 404, 'stranger cannot choose delivery');
+  ok((await kiran.post(`/orders/${oid}/delivery`, { action: 'set_mode', mode: 'porter' })).data.delivery.mode === 'porter', 'buyer asks for home delivery');
+  ok((await kiran.post(`/orders/${oid}/pay`)).status >= 400, 'cannot pay before both spots are set');
+  ok((await kiran.post(`/orders/${oid}/delivery`, pt(12.9352, 77.6245, 'Flat 4B Green Apts 5th Cross'))).status === 200, 'buyer sets drop');
+  ok((await meena.post(`/orders/${oid}/delivery`, pt(12.9279, 77.6271, '12 Main Road Koramangala'))).data.delivery.status === 'ready', 'seller sets pickup');
+  const fare = (await kiran.post(`/orders/${oid}/delivery`, { action: 'quote' })).data.delivery.fare;
+  const pv = (await kiran.get(`/orders/${oid}`)).data.payment;
+  ok(fare > 0 && pv.total === 17000 + fare && pv.canPay, 'total = item + Porter fare', JSON.stringify(pv));
+  ok((await meena.get(`/orders/${oid}`)).data.payment.total === 17000, 'seller sees the item price only');
+  ok((await kiran.post(`/orders/${oid}/delivery`, { action: 'set_mode', mode: 'pickup' })).data.payment.total === 17000, 'switching back to pickup drops the fare');
+  await kiran.post(`/orders/${oid}/delivery`, { action: 'set_mode', mode: 'porter' });
+  await kiran.post(`/orders/${oid}/delivery`, pt(12.9352, 77.6245, 'Flat 4B Green Apts 5th Cross'));
+  await meena.post(`/orders/${oid}/delivery`, pt(12.9279, 77.6271, '12 Main Road Koramangala'));
+  ok((await kiran.post(`/orders/${oid}/pay`)).status === 200, 'buyer pays item + fare into escrow');
+  ok((await kiran.get(`/orders/${oid}`)).data.timeline.some((e) => /Porter delivery/.test(e.label)), 'timeline shows the delivery fee');
+  ok((await kiran.post(`/orders/${oid}/delivery`, { action: 'set_mode', mode: 'pickup' })).status === 409, 'choice is locked after paying');
+  ok((await meena.post(`/orders/${oid}/handover`)).status >= 400, 'seller cannot hand over until a rider is booked');
+  ok((await kiran.post(`/orders/${oid}/delivery`, { action: 'book' })).data.delivery.status === 'booked', 'buyer books the rider');
+  ok((await meena.post(`/orders/${oid}/handover`)).status === 200, 'seller hands over to the rider');
+  ok((await kiran.post(`/orders/${oid}/accept`)).status === 200, 'buyer accepts, payment released');
+}
+
 console.log('webhook / whatsapp');
 {
   const bad = await fetch(BASE + '/api/webhook', { method: 'POST', headers: { 'x-hub-signature-256': 'sha256=00' }, body: '{}' });

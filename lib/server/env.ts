@@ -57,6 +57,22 @@ export const porterEnv = {
 };
 export const porterDryRun = () => !porterEnv.apiKey;
 
+/**
+ * Razorpay Route: the buyer's payment is captured, then a transfer to the seller's *linked account* is created ON HOLD.
+ * The money stays with Razorpay until we release the transfer (buyer accepts the item) or refund the payment.
+ * No RAZORPAY_KEY_ID/SECRET = demo mode: nothing is charged and "paying" is simulated (dev only, see demoPaymentsAllowed).
+ */
+export const rzpEnv = {
+  get keyId() { return process.env.RAZORPAY_KEY_ID || ''; },
+  get keySecret() { return process.env.RAZORPAY_KEY_SECRET || ''; },
+  /** The secret you typed into Razorpay Dashboard > Webhooks (NOT the API key secret). */
+  get webhookSecret() { return process.env.RAZORPAY_WEBHOOK_SECRET || ''; },
+  get baseUrl() { return (process.env.RAZORPAY_BASE_URL || 'https://api.razorpay.com').replace(/\/$/, ''); },
+};
+export const rzpDemo = () => !rzpEnv.keyId || !rzpEnv.keySecret;
+/** Simulated payments are only allowed for local testing, never on a production server. */
+export const demoPaymentsAllowed = () => rzpDemo() && (env.allowDev || process.env.NODE_ENV !== 'production');
+
 export const MAX_IMAGES = 5;
 export const HOUR = 3_600_000;
 export const BID_TTL = 48 * HOUR; // a bid stays valid this long after it was last changed
@@ -69,5 +85,8 @@ export const SERVICE_WINDOW = 23.5 * HOUR;
 export function assertSafeConfig() {
   if (!isDryRun() && (env.allowDev || env.devShowOtp)) {
     throw new Error('ALLOW_DEV_ENDPOINTS / DEV_SHOW_OTP must be off when WA_ACCESS_TOKEN is set');
+  }
+  if (rzpEnv.keyId.startsWith('rzp_live_') && (env.allowDev || env.devShowOtp)) {
+    throw new Error('ALLOW_DEV_ENDPOINTS / DEV_SHOW_OTP must be off when a live Razorpay key is set');
   }
 }

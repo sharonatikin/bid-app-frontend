@@ -8,6 +8,7 @@ export interface IUser {
   phone: string; // canonical digits with country code, unique: the WhatsApp number IS the account
   name: string | null;
   localityId: string | null;
+  razorpayAccountId: string | null; // seller's Razorpay Route linked account (acc_...): where escrowed money is paid out
   consentAt: Date | null; // agreed to the rules (escrow, no off-platform dealing)
   lastInboundAt: Date | null; // last time they messaged our WhatsApp number (opens the 24 h free-form window)
   createdAt: Date;
@@ -70,6 +71,40 @@ export interface IOrder {
   delivery?: IDelivery | null;
   createdAt: Date;
 }
+/**
+ * One payment attempt for an order. `total` = item price + Porter delivery fee (whole rupees); only the item price is
+ * escrowed for the seller, the delivery fee stays with the platform to pay Porter.
+ *   created --captured--> captured --release--> released          (buyer accepted / admin resolved)
+ *   created|captured --(order no longer valid)--> void|captured + refundRequestedAt --> refunded
+ * `releaseRequestedAt` / `refundRequestedAt` are durable intents: the sweep retries them until Razorpay confirms.
+ */
+export type PaymentState = 'created' | 'captured' | 'released' | 'refunded' | 'void';
+export interface IPayment {
+  _id: Types.ObjectId;
+  orderId: Types.ObjectId;
+  buyerId: Types.ObjectId;
+  sellerId: Types.ObjectId;
+  provider: 'razorpay' | 'demo';
+  rzpOrderId: string;
+  rzpPaymentId: string | null;
+  transferId: string | null;
+  itemAmount: number;
+  deliveryFee: number;
+  total: number;
+  fulfilment: FulfilmentMode;
+  state: PaymentState;
+  releaseRequestedAt: Date | null;
+  releaseAttemptAt: Date | null;
+  releasedAt: Date | null;
+  refundRequestedAt: Date | null;
+  refundAttemptAt: Date | null;
+  refundedAt: Date | null;
+  refundId: string | null;
+  error: string | null;
+  checkedAt: Date | null; // last time the sweep asked Razorpay whether an unconfirmed payment went through
+  createdAt: Date;
+  capturedAt: Date | null;
+}
 export interface INotification {
   _id: Types.ObjectId;
   phone: string;
@@ -128,6 +163,7 @@ const userSchema = new Schema<IUser>({
   phone: { type: String, required: true, unique: true },
   name: { type: String, default: null },
   localityId: { type: String, default: null },
+  razorpayAccountId: { type: String, default: null },
   consentAt: { type: Date, default: null },
   lastInboundAt: { type: Date, default: null },
   createdAt: { type: Date, default: Date.now },
@@ -214,6 +250,33 @@ const orderSchema = new Schema<IOrder>({
 orderSchema.index({ status: 1, payDeadline: 1 });
 orderSchema.index({ 'delivery.porterOrderId': 1 }, { sparse: true });
 
+const paymentSchema = new Schema<IPayment>({
+  orderId: { type: ObjectId, required: true, index: true },
+  buyerId: { type: ObjectId, required: true },
+  sellerId: { type: ObjectId, required: true },
+  provider: { type: String, enum: ['razorpay', 'demo'], required: true },
+  rzpOrderId: { type: String, required: true, unique: true },
+  rzpPaymentId: { type: String, default: null },
+  transferId: { type: String, default: null },
+  itemAmount: { type: Number, required: true },
+  deliveryFee: { type: Number, default: 0 },
+  total: { type: Number, required: true },
+  fulfilment: { type: String, enum: ['pickup', 'porter'], required: true },
+  state: { type: String, enum: ['created', 'captured', 'released', 'refunded', 'void'], default: 'created' },
+  releaseRequestedAt: { type: Date, default: null },
+  releaseAttemptAt: { type: Date, default: null },
+  releasedAt: { type: Date, default: null },
+  refundRequestedAt: { type: Date, default: null },
+  refundAttemptAt: { type: Date, default: null },
+  refundedAt: { type: Date, default: null },
+  refundId: { type: String, default: null },
+  error: { type: String, default: null },
+  checkedAt: { type: Date, default: null },
+  createdAt: { type: Date, default: Date.now },
+  capturedAt: { type: Date, default: null },
+});
+paymentSchema.index({ state: 1, createdAt: 1 });
+
 const counterSchema = new Schema<{ _id: string; seq: number }>({ _id: String, seq: { type: Number, default: 0 } });
 const processedSchema = new Schema<{ _id: string; createdAt: Date }>({ _id: String, createdAt: { type: Date, default: Date.now } });
 
@@ -272,6 +335,7 @@ export const Conversation = make('Conversation', conversationSchema);
 export const Ad = make('Ad', adSchema);
 export const Bid = make('Bid', bidSchema);
 export const Order = make('Order', orderSchema);
+export const Payment = make('Payment', paymentSchema);
 export const Counter = make('Counter', counterSchema);
 export const Processed = make('ProcessedMessage', processedSchema);
 export const Notification = make('Notification', notificationSchema);
@@ -280,5 +344,5 @@ export const GeoFence = make('GeoFence', geoFenceSchema);
 export const GeoAudit = make('GeoAudit', geoAuditSchema);
 export const LocationCheck = make('LocationCheck', locationCheckSchema);
 
-export const allModels = () => [GeoFence, GeoAudit, LocationCheck, User, Session, Otp, Conversation, Ad, Bid, Order, Counter, Processed, Notification];
+export const allModels = () => [GeoFence, GeoAudit, LocationCheck, User, Session, Otp, Conversation, Ad, Bid, Order, Payment, Counter, Processed, Notification];
 export { mongoose };

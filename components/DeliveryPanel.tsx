@@ -51,19 +51,8 @@ export function DeliveryPanel({ order, onChange }: { order: OrderView; onChange:
     );
   };
 
-  if (d.mode === 'pickup') {
-    if (!d.canEdit) return null; // only the buyer can opt in, and only while the order is still open
-    return (
-      <section className={panel()}>
-        <h2 className={hSm}>How do you want to get it?</h2>
-        <p className={muted}>Meet the seller, or have a Porter rider collect it from the seller and bring it to you.</p>
-        <div className={btns}>
-          <button className={btnClass()} onClick={() => run('set_mode', { mode: 'porter' })} disabled={!!busy}>{busy === 'set_mode' ? 'Saving…' : '🛵 Deliver with Porter'}</button>
-        </div>
-        {err && <ErrorNote>{err}</ErrorNote>}
-      </section>
-    );
-  }
+  // Choosing between self pickup and Porter delivery happens in the payment card (PayCard), next to the price.
+  if (d.mode === 'pickup') return null;
 
   const area = d.areaName ? `${d.radiusKm} km around ${d.areaName}` : null;
   const showForm = d.canEdit && (!d.mine || editing);
@@ -115,17 +104,16 @@ export function DeliveryPanel({ order, onChange }: { order: OrderView; onChange:
         </div>
       ) : null}
 
-      {d.status === 'ready' && buyer && (
+      {d.status === 'ready' && buyer && order.status === 'awaiting_payment' && (
+        <p className={mutedSm}>{d.fare !== null ? `Porter fare ${inr(d.fare)} is included in the total you pay.` : 'Checking the Porter fare…'}</p>
+      )}
+      {d.status === 'ready' && buyer && order.status === 'in_escrow' && (
         <div className="grid gap-2 mt-3">
-          {d.fare !== null ? <div><b>About {inr(d.fare)}</b> <span className={mutedSm}>Porter&apos;s estimated fare</span></div> : (
-            <div><button className={btnClass('ghost', true)} onClick={() => run('quote')} disabled={!!busy}>{busy === 'quote' ? 'Checking…' : 'Check the fare'}</button></div>
-          )}
-          {order.status === 'in_escrow'
-            ? <div><button className={btnClass()} onClick={() => run('book')} disabled={!!busy || !d.canBook}>{busy === 'book' ? 'Booking…' : 'Book Porter rider'}</button></div>
-            : <p className={mutedSm}>Pay into escrow first, then you can book the rider.</p>}
+          <div><button className={btnClass()} onClick={() => run('book')} disabled={!!busy || !d.canBook}>{busy === 'book' ? 'Booking…' : 'Book Porter rider'}</button></div>
+          <p className={mutedSm}>Your delivery fare is already paid. Book the rider now.</p>
         </div>
       )}
-      {d.status === 'ready' && !buyer && <p className={mutedSm}>Both locations are set. The buyer books the rider after paying into escrow.</p>}
+      {d.status === 'ready' && !buyer && <p className={mutedSm}>Both locations are set. Once the buyer has paid into escrow, they book the rider.</p>}
 
       {['booked', 'accepted', 'live'].includes(d.status) && (
         <div className={btns}>
@@ -135,11 +123,6 @@ export function DeliveryPanel({ order, onChange }: { order: OrderView; onChange:
         </div>
       )}
 
-      {d.canEdit && buyer && (
-        <div className={btns}>
-          <button className={btnClass('ghost', true)} onClick={() => run('set_mode', { mode: 'pickup' })} disabled={!!busy}>Meet the seller instead</button>
-        </div>
-      )}
       {(d.error || err) && <ErrorNote>{err || d.error}</ErrorNote>}
     </section>
   );

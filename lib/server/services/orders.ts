@@ -4,6 +4,7 @@ import { HttpError } from '../errors';
 import { Ad, Bid, Order, type IAd, type IOrder, type IUser, type OrderState } from '../models';
 import { notifyUserId } from '../notify';
 import { inr } from '../rules';
+import { payDemo, requestRelease } from './payments';
 
 const link = (o: Pick<IOrder, '_id'>) => `${env.publicBaseUrl}/orders/${o._id}`;
 const fire = (p: Promise<unknown>) => void p.catch((e) => console.error('notification failed', e));
@@ -23,12 +24,13 @@ export async function orderFor(user: IUser, idStr: string) {
 /**
  * Escrow state machine. Each step is ONE atomic update that checks the current state, the actor and (for paying) the
  * deadline, so double-clicks and races cannot skip or repeat a step.
- *   awaiting_payment --pay(buyer)--> in_escrow --handover(seller)--> handed_over --accept(buyer)--> completed
+ *   awaiting_payment --pay(buyer, Razorpay: see payments.ts)--> in_escrow --handover(seller)--> handed_over --accept(buyer)--> completed
  *   in_escrow|handed_over --dispute(buyer)--> disputed        awaiting_payment --cancel(either)--> cancelled
- * Money is only released to the seller on the buyer's `accept`. (This build moves no real money.)
+ * Money is only released to the seller on the buyer's `accept` (see payments.ts: a Razorpay Route hold transfer).
+ * Real payments never go through this function: the buyer pays in Razorpay Checkout (routes under /orders/:id/payment).
+ * `pay` here only exists for demo mode (no Razorpay keys), and is refused when real keys are configured.
  */
 const STEPS = {
-  pay: { by: 'buyer', from: ['awaiting_payment'], to: 'in_escrow' },
   handover: { by: 'seller', from: ['in_escrow'], to: 'handed_over' },
   accept: { by: 'buyer', from: ['handed_over'], to: 'completed' },
   dispute: { by: 'buyer', from: ['in_escrow', 'handed_over'], to: 'disputed' },
@@ -42,6 +44,10 @@ export async function advance(user: IUser, idStr: string, action: string): Promi
     const o = await cancelOrder(cur._id, role === 'buyer' ? 'Buyer cancelled before paying' : 'Seller cancelled before payment', role);
     return { order: o, role };
   }
+  if (action === 'pay') {
+    await payDemo(user, idStr);
+    return { order: (await Order.findById(cur._id).lean())!, role };
+  }
   const step = STEPS[action as keyof typeof STEPS];
   if (!step) throw new HttpError(404, 'Unknown action');
   if (role !== step.by) throw new HttpError(409, 'That action is not available right now');
@@ -50,13 +56,11 @@ export async function advance(user: IUser, idStr: string, action: string): Promi
   }
 
   const labels: Record<string, string> = {
-    pay: `Buyer paid ${inr(cur.amount)}. The money is held in escrow`,
     handover: 'Seller marked the item as handed over',
     accept: `Buyer accepted the item. ${inr(cur.amount)} released to the seller`,
     dispute: 'Buyer reported a problem. The money stays held while support reviews',
   };
   const filter: Record<string, unknown> = { _id: cur._id, status: { $in: step.from } };
-  if (action === 'pay') filter.payDeadline = { $gt: new Date() };
 
   const o = await Order.findOneAndUpdate(
     filter,
@@ -66,9 +70,11 @@ export async function advance(user: IUser, idStr: string, action: string): Promi
   if (!o) throw new HttpError(409, 'That action is not available right now');
 
   const title = await adTitle();
-  if (action === 'accept') await Ad.updateOne({ _id: o.adId }, { $set: { status: 'sold' } });
+  if (action === 'accept') {
+    await Ad.updateOne({ _id: o.adId }, { $set: { status: 'sold' } });
+    await requestRelease(o._id); // pays the seller out of escrow; if Razorpay fails the sweep keeps retrying
+  }
   const msg: Record<string, [IOrder['sellerId'], string] | undefined> = {
-    pay: [o.sellerId, `Payment of ${inr(o.amount)} for "${title}" is secured in escrow. It's safe to hand the item over.\n${link(o)}`],
     handover: [o.buyerId, `The seller says "${title}" has been handed over. Check it, then accept to release the payment.\n${link(o)}`],
     accept: [o.sellerId, `${inr(o.amount)} for "${title}" has been released to you. 🎉`],
     dispute: [o.sellerId, `The buyer reported a problem with "${title}". The payment stays held while support reviews.\n${link(o)}`],
